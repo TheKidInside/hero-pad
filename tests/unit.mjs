@@ -3,7 +3,11 @@ import { makeStroke, newTrace, feed, arc } from '../js/trace.js';
 import { makeMaze, reachable, solution, layout, newWalk, walk, cellCenter } from '../js/maze.js';
 import { ITEMS, letterId } from '../js/letters.js';
 import { buildLevel, MIN_ROUTE, BOSS_LETTERS } from '../js/curriculum.js';
-import { WORLDS, WORLD_ORDER, LEVELS_PER_WORLD, levelSpec, levelOpen, worldOpen, currentLevel, totalStars, nextLevel } from '../js/levels.js';
+import { WORLDS, WORLD_ORDER, LEVELS_PER_WORLD, levelCount, levelSpec, levelOpen, worldOpen, currentLevel, totalStars, nextLevel } from '../js/levels.js';
+import { NUMERALS, readAnswer, readDigit, groupStrokes } from '../js/digits.js';
+import { makeWrite, makeCount, makeMatch } from '../js/mathq.js';
+import { rng } from '../js/maze.js';
+import { messy } from './digits-probe.mjs';
 
 let fails = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'ok' : 'FAIL'} - ${msg}`); if (!ok) fails++; };
@@ -130,7 +134,8 @@ for (const ch of 'LTIHEFOCUJDPBRSGVWMNAKXYZ') check(!!ITEMS[letterId(ch)], `lett
 
 // --- levels ---
 let allWinding = true;
-for (const world of WORLD_ORDER) {
+const HANDWRITING = WORLD_ORDER.filter(w => w !== 'mine');
+for (const world of HANDWRITING) {
   check(WORLDS[world].levels.length === LEVELS_PER_WORLD, `${world}: has ${LEVELS_PER_WORLD} levels`);
   check(WORLDS[world].levels[LEVELS_PER_WORLD - 1].boss === true, `${world}: level ${LEVELS_PER_WORLD} is the boss`);
   for (let n = 1; n <= LEVELS_PER_WORLD; n++) {
@@ -148,6 +153,83 @@ for (const world of WORLD_ORDER) {
   const taught = new Set(WORLDS[world].levels.flatMap(l => l.letters || []));
   check(WORLDS[world].letters.every(c => taught.has(c)), `${world}: every letter on its list is taught by a level`);
 }
+// --- Gem Mine ---
+{
+  check(levelCount('mine') === 10, 'mine: has 10 levels');
+  check(levelSpec('mine', 10).boss === true, 'mine: level 10 is the boss');
+  const traced = new Set();
+  for (let n = 1; n <= 10; n++) {
+    const sp = levelSpec('mine', n), ms = buildLevel('mine', n, 42 + n);
+    check(JSON.stringify(ms) === JSON.stringify(buildLevel('mine', n, 42 + n)), `mine ${n}: same seed, same mission`);
+    check(ms[0].kind === 'maze' && ms.at(-1).kind === 'maze', `mine ${n}: opens and closes with a maze`);
+    check(ms.length >= 5 && ms.length <= 8, `mine ${n}: mission length ${ms.length} is sensible`);
+    for (const i of ms.filter(x => x.kind === 'maze')) {
+      if (solution(makeMaze(i.cols, i.rows, i.seed)).length < Math.ceil(i.cols * i.rows * MIN_ROUTE)) allWinding = false;
+    }
+    for (const it of ms.slice(1, -1)) {
+      if (it.kind === 'trace') traced.add(it.numeral);
+      if (it.kind !== 'write') continue;
+      // Every digit of an answer must already have been traced in this or an earlier level.
+      const digits = String(it.answer).split('').map(Number);
+      check(digits.every(d => traced.has(d) || (it.answer === 10 && traced.has(10))), `mine ${n}: "${it.title}" answer ${it.answer} was traced first`);
+      check(it.answer >= 1 && it.answer <= 10, `mine ${n}: "${it.title}" answer ${it.answer} is 1-10`);
+      check(it.countables.length === it.answer, `mine ${n}: "${it.title}" Tally's count hint ends on the answer`);
+      check(!/take away|add /i.test(it.title) && (it.id !== 'write-plus' || it.title.includes(' plus ')) && (it.id !== 'write-minus' || it.title.includes(' subtract ')), `mine ${n}: "${it.title}" says plus / subtract`);
+      const b = it.box;
+      check(b.x >= 40 && b.y >= 40 && b.x + b.w <= 960 && b.y + b.h <= 960, `mine ${n}: answer box sits on the stage`);
+      check(it.mirrorOk === (n <= 4), `mine ${n}: backwards numbers ${n <= 4 ? 'count' : 'do not count'}`);
+    }
+    const answers = ms.filter(x => x.kind === 'write').map(x => x.answer);
+    check(answers.every((a, k) => k === 0 || a !== answers[k - 1]) || answers.length < 2, `mine ${n}: no answer twice in a row (${answers.join(',')})`);
+  }
+  for (let n = 0; n <= 10; n++) check(traced.has(n), `mine: the numeral ${n} is traced somewhere`);
+  check(worldOpen({ levels: {} }, 'mine'), 'mine: open from the start');
+
+  // write questions across many seeds: sums are right and never repeat in a level
+  for (let seed = 1; seed <= 30; seed++) {
+    const r = rng(seed), used = new Set();
+    for (const step of [{ write: 'plus', range: [2, 5] }, { write: 'plus', range: [2, 5] }, { write: 'plus', range: [2, 5] }]) makeWrite(step, r, used);
+    if (used.size !== 3) { check(false, `plus questions repeated (seed ${seed})`); break; }
+  }
+  for (let seed = 1; seed <= 50; seed++) {
+    const r = rng(seed);
+    const p = makeWrite({ write: 'plus', range: [6, 10], pic: 'frame' }, r);
+    const m = makeWrite({ write: 'minus', range: [6, 10], pic: 'frame' }, r);
+    const b = makeWrite({ write: 'bond', range: [3, 5] }, r);
+    const [pa, pb] = p.title.match(/\d+/g).map(Number), [ma, mb] = m.title.match(/\d+/g).map(Number), [bw, bp] = b.title.match(/\d+/g).map(Number);
+    if (pa + pb !== p.answer || ma - mb !== m.answer || bw - bp !== b.answer || pa + pb > 10 || m.answer < 1 || b.answer < 1) {
+      check(false, `sums wrong for seed ${seed}: ${p.title}=${p.answer} ${m.title}=${m.answer} ${b.title}=${b.answer}`);
+      break;
+    }
+  }
+  check(true, 'mine: 50 seeds of plus, subtract and bond questions all have the right answers');
+  const c = makeCount(5, rng(3));
+  check(c.gems.every((g, i) => c.gems.every((h, j) => i === j || Math.hypot(g[0] - h[0], g[1] - h[1]) > 150)), 'count: gems never overlap');
+  const mt = makeMatch([5, 8], rng(4));
+  check(new Set(mt.frames.map(f => f.n)).size === 3 && mt.nums.map(x => x.v).sort().join() === mt.frames.map(f => f.n).sort().join(), 'match: three different amounts, each with its number');
+}
+
+// --- reading written numbers ---
+{
+  for (let d = 0; d <= 9; d++) check(readDigit(NUMERALS[d]) === d && readAnswer(NUMERALS[d], d, { boxH: 700 }).ok, `digits: a neat ${d} reads as ${d}`);
+  check(readAnswer(NUMERALS[10], 10, { boxH: 700 }).ok, 'digits: a neat 10 reads as 10');
+  check(groupStrokes(NUMERALS[4], 700).length === 1 && groupStrokes(NUMERALS[10], 700).length === 2, 'digits: a two-stroke 4 is one number, 10 is two');
+  const rand = rng(21);
+  let right = 0, wrongOk = 0, total = 0;
+  for (let d = 0; d <= 9; d++) for (let k = 0; k < 12; k++) {
+    const w = messy(NUMERALS[d], rand);
+    total++;
+    if (readAnswer(w, d, { boxH: 700 }).ok) right++;
+    if (readAnswer(w, (d + 3) % 10, { boxH: 700 }).ok) wrongOk++;
+  }
+  check(right / total >= 0.95, `digits: messy writing of the right number is accepted (${right}/${total})`);
+  check(wrongOk === 0, `digits: messy writing never passes for a different number (${wrongOk} did)`);
+  const back3 = NUMERALS[3].map(s => s.map(([x, y]) => [1000 - x, y]));
+  check(readAnswer(back3, 3, { boxH: 700, mirrorOk: true }).ok && !readAnswer(back3, 3, { boxH: 700 }).ok, 'digits: a backwards 3 counts only when backwards is allowed');
+  check(!readAnswer([[[500, 500], [505, 520]]], 1, { boxH: 270 }).ok, 'digits: a tiny tap is not an answer');
+  check(!readAnswer(NUMERALS[1], 10, { boxH: 700 }).ok && !readAnswer(NUMERALS[10], 1, { boxH: 700 }).ok, 'digits: 1 is not 10 and 10 is not 1');
+}
+
 check(allWinding, 'levels: every maze route winds through at least half the cells');
 function it_ok(i) { return makeStroke(i.strokes[0]).len > 0; }
 
@@ -160,7 +242,7 @@ check(buildLevel('jump', 6, 3)[0].cols === 7, 'jump boss: 7x7 maze');
 // --- progress and unlocking ---
 {
   const d = { levels: {} };
-  check(worldOpen(d, 'web') && !worldOpen(d, 'hq') && !worldOpen(d, 'jump'), 'unlock: a fresh game opens only Web City');
+  check(worldOpen(d, 'web') && !worldOpen(d, 'hq') && !worldOpen(d, 'jump') && worldOpen(d, 'mine'), 'unlock: a fresh game opens Web City and Gem Mine');
   check(levelOpen(d, 'web', 1) && !levelOpen(d, 'web', 2), 'unlock: only level 1 is playable at the start');
   check(currentLevel(d, 'web') === 1, 'unlock: current level starts at 1');
   d.levels['web-1'] = { stars: 2 };
@@ -178,6 +260,11 @@ check(buildLevel('jump', 6, 3)[0].cols === 7, 'jump boss: 7x7 maze');
   d.levels['web-4'] = { stars: 5 }; d.levels['web-5'] = { stars: 5 }; d.levels['web-6'] = { stars: 4 };
   const nx = nextLevel(d, 'web', 6);
   check(nx && nx.world === 'hq' && nx.n === 1, 'next: after the boss, go on to the next world');
+  d.levels['mine-9'] = { stars: 5 };
+  check(levelOpen(d, 'mine', 1) && !levelOpen(d, 'mine', 2), 'unlock: Gem Mine level 1 is open, level 2 waits for its stars');
+  for (let n = 1; n <= 9; n++) d.levels[`mine-${n}`] = { stars: 3 };
+  check(levelOpen(d, 'mine', 10) && currentLevel(d, 'mine') === 10, 'unlock: Gem Mine runs to level 10');
+  check(nextLevel(d, 'mine', 10) === null && nextLevel(d, 'mine', 9).n === 10, 'next: Gem Mine 9 leads to the boss, the boss is the end');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

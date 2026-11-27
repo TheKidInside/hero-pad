@@ -12,6 +12,17 @@ This document covers **Phase 1, the feel test**, plus the **v4 level system**: a
 - The hero is the world's hero (Zip, Bolt, Hop). The corridor narrows by world and level (`wide` 80, `medium` 60, `tight` 45), set per level.
 - The side panel (puzzle, level progress bar, skill) is hidden in portrait. Puzzle text is plain for now: the special puzzle visuals in the design plan (rescue, light-ups, coin pickups, dot-to-dot, boss scenes) are **not built yet**.
 
+### Gem Mine (v5): Tally's maths world
+
+A fourth world, open from the start so maths never waits on handwriting. Ten levels in three stages: counting to 10 (levels 1-4), plus (5-7), subtract (8-9), then a boss. The approved design is `docs/mockups/gem-mine.html`.
+
+- **Levels as steps.** A Gem Mine level in `levels.js` lists `steps` instead of strokes and letters: `{ count }` (touch each gem), `{ trace: n }` (trace a numeral), `{ match }` (draw a track from a ten-frame to its number), and `{ write, range, pic }` (a question with an answer box). `curriculum.js` turns each step into an item; `mathq.js` builds the questions.
+- **Rules from Kevin:** short wording; say "plus" and "subtract"; the answer box never shows a dotted hint; Judah reads the question himself (the speaker button reads it); backwards numbers count only in levels 1-4 (`mirrorOk`). Every number is traced on an earlier screen before a question asks for it (a unit test checks this).
+- **A question is a picture plus a box.** `mathq.js` describes the picture as plain shapes (`gem`, `frame`, `cart`, `text` ...) in stage units; `mathview.js` draws them. `countables` lists the spots Tally counts in a hint, so the count always ends on the answer.
+- **Reading his number (`digits.js`).** A $P point-cloud recogniser: his strokes become 32 points, scaled and centred, and are compared with stored shapes of 0-9 (the traced numerals plus kid variants, and mirrored copies for backwards numbers). The app knows the answer, so it accepts when that number is the closest shape, or within 10% of it (`ACCEPT_MARGIN`). Strokes whose left-right spans overlap are one number, so "10" splits into 1 and 0. Stroke order and direction don't matter.
+- **The answer loop (`app.js`).** Ink inside the box is kept; when the pen has been still for 1 s (`CHECK_AFTER_MS`) the box is checked. Right: the ink turns gold, a tick shows, Tally says the sum. Wrong: the box clears and Tally says "Try again." Every third miss (`HINT_AFTER`) Tally counts the gems or dots aloud with number bubbles, then he writes it again.
+- **Tuning.** If real writing is rejected too often, add his own versions of a number to `VARIANTS` in `digits.js` (draw them in the 1000 x 1000 box), or raise `ACCEPT_MARGIN` a little. `node tests/digits-probe.mjs` prints accuracy on synthetic messy writing.
+
 ---
 
 ## Part 0: Run it
@@ -115,7 +126,10 @@ Missions use a 5x5 maze, then a 6x6. `curriculum.js` keeps only seeds whose rout
 | [js/trace.js](../js/trace.js) | Pure trace rules: `makeStroke`, `arc`, `feed` |
 | [js/maze.js](../js/maze.js) | Pure maze rules: `makeMaze`, `walk`, `solution`, `wallPath` |
 | [js/letters.js](../js/letters.js) | The items: stroke drills and letters, as polylines in stroke order |
-| [js/curriculum.js](../js/curriculum.js) | `buildMission(seed)`: maze, stroke, letter, stroke, maze |
+| [js/curriculum.js](../js/curriculum.js) | `buildLevel(world, n, seed)`: one level's mission |
+| [js/mathq.js](../js/mathq.js) | Gem Mine items: touch-count, matching, write-the-answer questions |
+| [js/mathview.js](../js/mathview.js) | Draws Gem Mine pictures, answer boxes and count bubbles as SVG |
+| [js/digits.js](../js/digits.js) | Numeral shapes, and the recogniser that reads a written number |
 | [js/art.js](../js/art.js) | Original heroes (Zip, Bolt, Hop) and the world backdrops, as SVG |
 | [js/audio.js](../js/audio.js) | Web Audio chimes and spoken prompts (`speechSynthesis`) |
 | [js/storage.js](../js/storage.js) | Progress saved in this browser (`heropad.v1`), guarded by try/catch |

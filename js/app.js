@@ -3,18 +3,23 @@
 import { makeStroke, newTrace, copyTrace, feed } from './trace.js';
 import { makeMaze, layout, newWalk, copyWalk, walk, cellCenter, wallPath } from './maze.js';
 import { buildLevel } from './curriculum.js';
-import { WORLDS, WORLD_ORDER, LEVELS_PER_WORLD, STARS_TO_UNLOCK, OPEN_NEXT_WORLD_AT, levelSpec, levelKey, levelOpen, worldOpen, currentLevel, starsOf, totalStars, nextLevel } from './levels.js';
-import { HEROES, heroSVG, goalStar, backdrop, worldScene, WORLD_THEME } from './art.js';
+import { WORLDS, WORLD_ORDER, levelCount, STARS_TO_UNLOCK, OPEN_NEXT_WORLD_AT, levelSpec, levelKey, levelOpen, worldOpen, currentLevel, starsOf, totalStars, nextLevel } from './levels.js';
+import { HEROES, heroSVG, goalStar, backdrop, worldScene, WORLD_THEME, gemSVG } from './art.js';
+import { writeScene, countScene, matchScene, inFrame, inNum, inZone } from './mathview.js';
+import { readAnswer, NUMERALS } from './digits.js';
 import { Ink } from './ink.js';
 import * as sfx from './audio.js';
 import { load, save } from './storage.js';
 
-const VERSION = 'v4';
+const VERSION = 'v5';
 
 const TOL = { wide: 80, medium: 60, tight: 45 };   // corridor half-width, stage units
 const OFF_INK = '#b8bdc9';                          // ink colour while off the road
 const STEP = 4;                                     // pen points are densified to this spacing
 const HERO_LIFT = 100;                              // stage units the hero stands above the road
+const GOLD_INK = '#f0a800';                         // a right answer's ink turns this colour
+const CHECK_AFTER_MS = 1000;                        // pen still this long, then the answer is checked
+const HINT_AFTER = 3;                               // wrong tries before Tally counts with him
 
 const $ = s => document.querySelector(s);
 const screens = { home: $('#home'), play: $('#play'), done: $('#done') };
@@ -26,7 +31,7 @@ const params = new URLSearchParams(location.search);
 
 let lvl = { world: 'web', n: 1 };                   // the level being played
 let mission = [], at = 0, item = null, busy = false, openBefore = new Set();
-let snap = null, lastFed = null, wobbleAt = 0, nextTimer = null;
+let snap = null, lastFed = null, wobbleAt = 0, nextTimer = null, checkTimer = null, hintTimers = [];
 let rect = { stage: null, canvas: null };
 
 const spec = () => levelSpec(lvl.world, lvl.n);
@@ -51,9 +56,9 @@ const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" wid
 
 function worldCard(id) {
   const w = WORLDS[id], t = WORLD_THEME[id], open = worldOpen(data, id), cur = currentLevel(data, id);
-  const cleared = starsOf(data, id, LEVELS_PER_WORLD) >= STARS_TO_UNLOCK;
+  const count = levelCount(id), cleared = starsOf(data, id, count) >= STARS_TO_UNLOCK;
   let bubbles = '';
-  for (let n = 1; n <= LEVELS_PER_WORLD; n++) {
+  for (let n = 1; n <= count; n++) {
     const name = levelSpec(id, n).name;
     if (!levelOpen(data, id, n)) { bubbles += `<li aria-label="Level ${n}, locked">${n}</li>`; continue; }
     const cls = starsOf(data, id, n) >= STARS_TO_UNLOCK ? 'done' : n === cur ? 'now' : 'open';
@@ -68,7 +73,7 @@ function worldCard(id) {
       <svg class="scene" viewBox="0 0 340 200" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${w.name}">${worldScene(id)}</svg>
       <div class="info">
         <div><h2>${w.name}</h2><p>${w.blurb}</p></div>
-        <ol class="levels" aria-label="${w.name} levels">${bubbles}</ol>
+        <ol class="levels${count > 6 ? ' ten' : ''}" aria-label="${w.name} levels">${bubbles}</ol>
         ${action}
       </div>
     </section>`;
@@ -130,9 +135,17 @@ $('#speak').addEventListener('click', () => { sfx.unlock(); sfx.say(item?.say); 
 // ---------- mission ----------
 
 // Stop anything the old mission still has queued (the pause before the next item).
+function stopTimers() {
+  clearTimeout(checkTimer);
+  checkTimer = null;
+  hintTimers.forEach(clearTimeout);
+  hintTimers = [];
+}
+
 function leaveMission() {
   clearTimeout(nextTimer);
   nextTimer = null;
+  stopTimers();
   busy = false;
   item = null;
   window.speechSynthesis?.cancel();
@@ -156,11 +169,24 @@ function startLevel(world, n) {
 function startItem() {
   const s = mission[at];
   busy = false;
+  stopTimers();
   item = { ...s };
   if (s.kind === 'maze') {
     item.maze = makeMaze(s.cols, s.rows, s.seed);
     item.L = layout(item.maze);
     item.walk = newWalk(item.maze);
+  } else if (s.kind === 'count') {
+    item.lit = [];
+  } else if (s.kind === 'match') {
+    item.matched = [];
+    item.drag = null;
+  } else if (s.kind === 'write') {
+    item.strokes = [];
+    item.cur = null;
+    item.tries = 0;
+    item.hinting = false;
+    item.labels = [];
+    item.right = false;
   } else {
     item.paths = s.strokes.map(x => makeStroke(x));
     item.trace = newTrace();
@@ -171,7 +197,8 @@ function startItem() {
   ink.clear();
   render();
   updateMeter();
-  sfx.say(s.say);
+  // A question is for Judah to read; the speaker button reads it if he gets stuck.
+  if (s.kind === 'write') window.speechSynthesis?.cancel(); else sfx.say(s.say);
 }
 
 // Level progress: finished items plus how far along the current one is.
@@ -182,7 +209,8 @@ function updateMeter() {
     const t = item.trace;
     const before = item.paths.slice(0, t.s).reduce((sum, p) => sum + p.len, 0);
     part = t.done ? 1 : (before + item.paths[t.s].cum[t.idx]) / item.total;
-  }
+  } else if (item?.kind === 'count') part = item.lit.length / item.gems.length;
+  else if (item?.kind === 'match') part = item.matched.length / item.frames.length;
   const pct = Math.round(Math.min(1, (at + part) / mission.length) * 100);
   $('#meter-fill').style.width = `${pct}%`;
   $('#meter').setAttribute('aria-label', `Level progress ${pct} percent`);
@@ -191,7 +219,7 @@ function updateMeter() {
 
 function openLevels() {
   const s = new Set();
-  for (const w of WORLD_ORDER) for (let i = 1; i <= LEVELS_PER_WORLD; i++) if (levelOpen(data, w, i)) s.add(levelKey(w, i));
+  for (const w of WORLD_ORDER) for (let i = 1; i <= levelCount(w); i++) if (levelOpen(data, w, i)) s.add(levelKey(w, i));
   return s;
 }
 
@@ -225,7 +253,7 @@ function missionDone() {
   const boss = spec().boss, nx = nextLevel(data, lvl.world, lvl.n);
   $('#done-title').textContent = boss ? 'Boss beaten!' : 'Level complete!';
   const fresh = [];
-  for (const w of WORLD_ORDER) for (let i = 1; i <= LEVELS_PER_WORLD; i++) {
+  for (const w of WORLD_ORDER) for (let i = 1; i <= levelCount(w); i++) {
     if (levelOpen(data, w, i) && !before.has(levelKey(w, i))) fresh.push(i === 1 ? `${WORLDS[w].name} is open` : `Level ${i} is open`);
   }
   $('#done-sub').textContent = `${WORLDS[lvl.world].name}, level ${lvl.n}: ${spec().name.replace(/^Boss: /, '')}${fresh.length ? '. ' + fresh.join('. ') + '!' : ''}`;
@@ -261,7 +289,20 @@ function heroAt(x, y, size) {
 }
 
 function render() {
-  if (item.kind === 'maze') renderMaze(); else renderTrace();
+  if (item.kind === 'maze') renderMaze();
+  else if (item.kind === 'trace') renderTrace();
+  else renderMath();
+}
+
+// Gem Mine items: the picture comes from mathview.js; the hero stands in a fixed spot.
+function renderMath() {
+  let s = backdrop(item.world);
+  if (item.kind === 'count') s += countScene(item);
+  else if (item.kind === 'match') s += matchScene(item);
+  else s += writeScene(item);
+  const [hx, hy, size] = item.hero;
+  s += heroAt(hx, hy, size);
+  stage.innerHTML = s;
 }
 
 function renderTrace() {
@@ -282,6 +323,10 @@ function renderTrace() {
     s += `<g class="start"><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="34"/>`;
     if (item.paths.length > 1) s += `<text x="${sx.toFixed(1)}" y="${(sy + 13).toFixed(1)}">${t.s + 1}</text>`;
     s += '</g>';
+  }
+  // A numeral up to 5 shows that many gems down the right edge: "3 is three gems".
+  if (item.numeral >= 1 && item.numeral <= 5) {
+    for (let k = 0; k < item.numeral; k++) s += gemSVG(905, 500 + (k - (item.numeral - 1) / 2) * 120, 0.9);
   }
   const [hx, hy] = heroSpot();
   s += heroAt(hx, hy - HERO_LIFT, 130);
@@ -348,6 +393,7 @@ function wobble(sound) {
 // ---------- pen input ----------
 
 function feedOne(x, y) {
+  if (item.kind === 'count') return touchGem(x, y);
   if (item.kind === 'maze') {
     const r = walk(item.walk, item.maze, item.L, x, y);
     if (r.bonk) wobble(true);
@@ -366,6 +412,110 @@ function feedOne(x, y) {
   return r.onPath;
 }
 
+// ---------- Gem Mine ----------
+
+// Touch-count: a gem lights up the first time the pen reaches it, and Tally says the count.
+function touchGem(x, y) {
+  const g = item.gems.findIndex((p, i) => !item.lit.includes(i) && Math.hypot(p[0] - x, p[1] - y) < 90);
+  if (g < 0) return true;
+  item.lit.push(g);
+  sfx.chime();
+  renderMath();
+  updateMeter();
+  const n = item.lit.length;
+  if (n === item.gems.length) {
+    sfx.say(`${n}! ${n} gems!`);
+    if (!busy) itemDone();
+  } else sfx.say(String(n));
+  return true;
+}
+
+// Matching: a stroke that starts on a ten-frame and ends on its number lays a track.
+function matchPoint(x, y) {
+  const d = item.drag;
+  if (!d) return OFF_INK;
+  if (!d.pts.length) {
+    const i = item.frames.findIndex((fr, k) => inFrame(fr, x, y) && !item.matched.some(m => m.from === k));
+    d.from = i >= 0 ? i : null;
+  }
+  d.pts.push([x, y]);
+  return d.from === null ? OFF_INK : hero().ink;
+}
+
+function matchEnd() {
+  const d = item.drag;
+  item.drag = null;
+  ink.clear();
+  if (!d || d.from === null || !d.pts.length) return;
+  const [x, y] = d.pts[d.pts.length - 1];
+  const j = item.nums.findIndex((n, k) => inNum(n, x, y) && !item.matched.some(m => m.to === k));
+  if (j < 0) return;                                   // let go short of a number: no harm done
+  const n = item.frames[d.from].n;
+  if (item.nums[j].v !== n) { wobble(true); return; }
+  item.matched.push({ from: d.from, to: j, pts: d.pts.filter((_, k) => k % 3 === 0).concat([d.pts[d.pts.length - 1]]) });
+  sfx.chime();
+  sfx.say(String(n));
+  renderMath();
+  updateMeter();
+  if (item.matched.length === item.frames.length) itemDone();
+}
+
+// Writing: ink inside the answer zone is kept for the checker; outside it is grey.
+function writePoint(x, y) {
+  if (item.right || item.hinting || !item.cur) return OFF_INK;
+  if (!inZone(item.box, x, y)) return OFF_INK;
+  item.cur.push([x, y]);
+  return hero().ink;
+}
+
+function checkWrite() {
+  checkTimer = null;
+  if (!item || item.kind !== 'write' || busy || item.right || !item.strokes.length) return;
+  const res = readAnswer(item.strokes, item.answer, { boxH: item.box.h, mirrorOk: item.mirrorOk });
+  // Writing 10: a pause after the 1 is not a wrong answer. Wait a little longer for the 0.
+  if (!res.ok && res.groups !== undefined && res.groups < String(item.answer).length && !item.waited) {
+    item.waited = true;
+    checkTimer = setTimeout(checkWrite, 2000);
+    return;
+  }
+  item.waited = false;
+  if (res.ok) {
+    item.right = true;
+    for (const st of ink.strokes) for (const p of st.pts) p[3] = GOLD_INK;
+    ink.redraw();
+    renderMath();
+    sfx.chime();
+    sfx.say(item.rightSay);
+    itemDone();
+    return;
+  }
+  item.tries += 1;
+  item.strokes = [];
+  ink.clear();
+  wobble(true);
+  if (item.tries % HINT_AFTER === 0) countWithHim(); else sfx.say('Try again.');
+}
+
+// After a few tries Tally counts the gems or dots out loud, one bubble at a time.
+// The pen is paused while he counts; then Judah writes the number himself.
+function countWithHim() {
+  item.hinting = true;
+  item.labels = [];
+  renderMath();
+  sfx.say("Let's count together.");
+  const step = 900, list = item.countables;
+  list.forEach((_, i) => hintTimers.push(setTimeout(() => {
+    item.labels.push(i + 1);
+    renderMath();
+    sfx.say(String(i + 1));
+  }, 1400 + i * step)));
+  hintTimers.push(setTimeout(() => {
+    item.hinting = false;
+    if (!ink.active) ink.clear();                      // grey marks made while he listened
+    sfx.say('Now write the number.');
+  }, 1400 + list.length * step + 300));
+}
+
 const ink = new Ink(canvas, {
   map: (cx, cy) => {
     const r = rect.stage;
@@ -379,10 +529,17 @@ const ink = new Ink(canvas, {
   begin() {
     sfx.unlock();
     lastFed = null;
-    snap = item && (item.kind === 'maze' ? copyWalk(item.walk) : copyTrace(item.trace));
+    snap = null;
+    if (!item) return;
+    if (item.kind === 'maze') snap = copyWalk(item.walk);
+    else if (item.kind === 'trace') snap = copyTrace(item.trace);
+    else if (item.kind === 'write') { clearTimeout(checkTimer); checkTimer = null; item.cur = []; }
+    else if (item.kind === 'match') item.drag = { from: null, pts: [] };
   },
   point(x, y) {
     if (!item || busy) return hero().ink;
+    if (item.kind === 'write') return writePoint(x, y);
+    if (item.kind === 'match') return matchPoint(x, y);
     let on = false;
     const steps = lastFed ? Math.max(1, Math.ceil(Math.hypot(x - lastFed[0], y - lastFed[1]) / STEP)) : 1;
     for (let k = 1; k <= steps; k++) {
@@ -394,8 +551,19 @@ const ink = new Ink(canvas, {
     if (!on && !busy) wobble(false);
     return on || busy ? hero().ink : OFF_INK;
   },
-  end() { lastFed = null; sfx.unlock(); },
+  end() {
+    lastFed = null;
+    sfx.unlock();
+    if (!item || busy) return;
+    if (item.kind === 'write' && item.cur) {
+      if (item.cur.length) item.strokes.push(item.cur);
+      item.cur = null;
+      checkTimer = setTimeout(checkWrite, CHECK_AFTER_MS);
+    } else if (item.kind === 'match') matchEnd();
+  },
   cancel() {
+    if (item?.kind === 'write') { item.cur = null; return; }
+    if (item?.kind === 'match') { item.drag = null; return; }
     if (!item || busy || !snap) return;
     if (item.kind === 'maze') item.walk = snap; else item.trace = snap;
     render();
@@ -432,6 +600,25 @@ window.__heroPad = {
     const r = rect.stage, px = ([x, y]) => [r.left + x * r.width / 1000, r.top + y * r.height / 1000];
     if (item.kind === 'maze') return cells.map(c => px(cellCenter(item.L, c)));
     return item.paths.slice(item.trace.s).map(st => st.pts.map(px));
+  },
+  // Gem Mine: client-pixel spots for the e2e test.
+  math: () => {
+    if (!item || !['count', 'match', 'write'].includes(item.kind)) return null;
+    const r = rect.stage, px = ([x, y]) => [r.left + x * r.width / 1000, r.top + y * r.height / 1000];
+    if (item.kind === 'count') return { kind: 'count', gems: item.gems.map(px), lit: item.lit.length };
+    if (item.kind === 'match') {
+      return { kind: 'match', matched: item.matched.length,
+        frames: item.frames.map(fr => ({ n: fr.n, at: px([fr.x + fr.cell * 2.5, fr.y + fr.cell]) })),
+        nums: item.nums.map(n => ({ v: n.v, at: px([n.x, n.y]) })) };
+    }
+    return { kind: 'write', answer: item.answer, title: item.title, tries: item.tries, right: item.right, hinting: item.hinting, labels: item.labels.length };
+  },
+  // Strokes (client px) that write the number n neatly inside the answer box.
+  writeStrokes: (n) => {
+    const r = rect.stage, b = item.box, pad = 0.18;
+    const k = Math.min(b.w * (1 - 2 * pad) / 700, b.h * (1 - 2 * pad) / 700);
+    const ox = b.x + b.w / 2 - 500 * k, oy = b.y + b.h / 2 - 500 * k;
+    return NUMERALS[n].map(st => st.map(([x, y]) => [r.left + (ox + x * k) * r.width / 1000, r.top + (oy + y * k) * r.height / 1000]));
   },
   maze: () => item?.maze && { cols: item.maze.cols, rows: item.maze.rows, open: [...item.maze.open], start: item.maze.start, goal: item.maze.goal },
 };

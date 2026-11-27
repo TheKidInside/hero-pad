@@ -52,6 +52,7 @@ DOWN_JS = """
 
 
 PLAY_WEB = ".world .play >> nth=0"
+PLAY_MINE = ".world .play >> nth=3"
 
 
 def state(page):
@@ -117,10 +118,11 @@ with sync_playwright() as p:
     else:
         check(pinch == [True, False], "two-finger touchmove is cancelled, one-finger is not")
 
-    check(page.locator(".world").count() == 3, "map: three worlds")
-    check(page.locator(".world .levels > li").count() == 18, "map: 18 levels in all")
+    check(page.locator(".world").count() == 4, "map: four worlds")
+    check(page.locator(".world .levels > li").count() == 28, "map: 28 levels in all (3 x 6 + Gem Mine's 10)")
     check(page.locator(".world .play.locked").count() == 2, "map: Hero HQ and Jump Land start locked")
-    check(page.locator('.levels button').count() == 1, "map: only level 1 is playable at the start")
+    check(page.locator('.levels button').count() == 2, "map: level 1 of Web City and of Gem Mine are playable at the start")
+    check(page.evaluate("document.querySelector('.world:nth-child(4) .levels').classList.contains('ten')"), "map: Gem Mine's 10 levels sit in two rows")
     shot(page, "1-home")
     page.click(PLAY_WEB)
     page.wait_for_function("window.__heroPad.state().screen === 'play'")
@@ -194,7 +196,7 @@ with sync_playwright() as p:
     # leaving during the pause after an item must not advance the next mission
     page.click("#home-btn")
     page.wait_for_function("window.__heroPad.state().screen === 'home'")
-    check(page.locator(".levels button").count() == 2, "map: finishing level 1 opens level 2")
+    check(page.locator(".levels button").count() == 3, "map: finishing level 1 opens level 2")
     check(page.locator(".levels button.done").count() == 1, "map: level 1 shows as done")
     check(page.locator("#star-count").inner_text() == "5", "map: the star total counts the 5 stars")
     shot(page, "1b-map-progress")
@@ -230,6 +232,113 @@ with sync_playwright() as p:
     page.wait_for_selector(".world")
     check(page.locator('[data-input="finger"]').get_attribute("aria-checked") == "true", "finger mode survives a reload")
     page.click('[data-input="pencil"]')
+    page.click(PLAY_WEB)
+    page.wait_for_function("window.__heroPad.state().screen === 'play'")
+
+    # ---- Gem Mine ----
+    page.evaluate("""() => document.querySelector('#exit').dispatchEvent(new PointerEvent('pointerdown', { pointerId: 80, bubbles: true, cancelable: true }))""")
+    page.wait_for_function("window.__heroPad.state().screen === 'home'", timeout=3000)
+    page.click(PLAY_MINE)
+    page.wait_for_function("window.__heroPad.state().screen === 'play'")
+    s = state(page)
+    check(s["level"] == {"world": "mine", "n": 1} and s["kind"] == "maze", "Gem Mine level 1 opens with a maze")
+    check(page.locator("#where").inner_text().startswith("GEM MINE · LEVEL 1 · 1 OF 7"), "Gem Mine header: 7 items")
+    page.evaluate(STROKE_JS, [solve_maze(page), "pen", 81])
+    wait_next(page, 0)
+
+    m = page.evaluate("window.__heroPad.math()")
+    check(m["kind"] == "count", "item 2: touch-count the gems")
+    shot(page, "7-mine-count")
+    for k, (gx, gy) in enumerate(m["gems"][:-1]):
+        page.evaluate(STROKE_JS, [[[gx, gy], [gx + 2, gy + 2]], "pen", 82 + k])
+    m = page.evaluate("window.__heroPad.math()")
+    check(m["lit"] == len(m["gems"]) - 1 and not state(page)["busy"], "count: each touch lights one gem; not done until all are lit")
+    gx, gy = m["gems"][-1]
+    page.evaluate(STROKE_JS, [[[gx, gy], [gx + 2, gy + 2]], "pen", 89])
+    check(state(page)["busy"], "count: touching the last gem finishes it")
+    wait_next(page, 1)
+
+    for n in (1, 2, 3):
+        s = state(page)
+        check(s["kind"] == "trace" and s["id"] == f"num-{n}", f"trace the numeral {n}")
+        if n == 3:
+            shot(page, "8-mine-trace-3")
+        for k, stroke in enumerate(page.evaluate("window.__heroPad.route()")):
+            page.evaluate(STROKE_JS, [stroke, "pen", 90 + k])
+        check(state(page)["busy"], f"numeral {n}: tracing it finishes it")
+        wait_next(page, s["at"])
+
+    m = page.evaluate("window.__heroPad.math()")
+    check(m["kind"] == "write" and m["title"] == "How many gems?", "write: the question is short and simple")
+    ans = m["answer"]
+    wrong = 7 if ans != 7 else 4
+    shot(page, "9-mine-write")
+    for attempt in range(3):
+        for k, stroke in enumerate(page.evaluate(f"window.__heroPad.writeStrokes({wrong})")):
+            page.evaluate(STROKE_JS, [stroke, "pen", 100 + attempt * 5 + k])
+        page.wait_for_function(f"window.__heroPad.math().tries === {attempt + 1}", timeout=4000)
+        check(state(page)["inkStrokes"] == 0, f"write: wrong answer {attempt + 1} clears the box")
+    check(page.evaluate("window.__heroPad.math().hinting"), "write: after 3 tries Tally counts with him")
+    page.wait_for_function("!window.__heroPad.math().hinting", timeout=12000)
+    check(page.evaluate("window.__heroPad.math().labels") == ans, "write: the count ends on the answer")
+    for k, stroke in enumerate(page.evaluate(f"window.__heroPad.writeStrokes({ans})")):
+        page.evaluate(STROKE_JS, [stroke, "pen", 120 + k])
+    page.wait_for_function("window.__heroPad.math() === null || window.__heroPad.math().right", timeout=4000)
+    check(state(page)["busy"], "write: writing the right number finishes the question")
+    shot(page, "10-mine-right")
+    wait_next(page, state(page)["at"])
+    page.evaluate(STROKE_JS, [solve_maze(page), "pen", 130])
+    page.wait_for_function("window.__heroPad.state().screen === 'done'", timeout=5000)
+    check(page.locator("#done-stars i.on").count() == 7, "Gem Mine level 1 complete with 7 stars")
+    check("Level 2 is open" in page.locator("#done-sub").inner_text(), "finish screen: Gem Mine level 2 is open")
+
+    # Open the rest of Gem Mine to check the other screens draw and play.
+    page.evaluate("""() => { const d = JSON.parse(localStorage.getItem('heropad.v1'));
+      for (let n = 1; n <= 9; n++) d.levels['mine-' + n] = { stars: 3 };
+      localStorage.setItem('heropad.v1', JSON.stringify(d)); }""")
+    page.reload()
+    page.wait_for_selector(".world")
+    check(page.locator('.world:nth-child(4) .levels button').count() == 10, "map: all 10 Gem Mine levels open once earned")
+
+    def open_level(n):
+        page.click(f'.world:nth-child(4) .levels button[data-n="{n}"]')
+        page.wait_for_function("window.__heroPad.state().screen === 'play'")
+        page.evaluate(STROKE_JS, [solve_maze(page), "pen", 140 + n])
+        wait_next(page, 0)
+
+    def go_home():
+        page.evaluate("""() => document.querySelector('#exit').dispatchEvent(new PointerEvent('pointerdown', { pointerId: 99, bubbles: true, cancelable: true }))""")
+        page.wait_for_function("window.__heroPad.state().screen === 'home'", timeout=3000)
+
+    open_level(3)
+    m = page.evaluate("window.__heroPad.math()")
+    check(m["kind"] == "match", "level 3 opens with matching")
+    fr, nums = m["frames"], m["nums"]
+    bad = next(n for n in nums if n["v"] != fr[0]["n"])
+    page.evaluate(STROKE_JS, [[fr[0]["at"], bad["at"]], "pen", 150])
+    check(page.evaluate("window.__heroPad.math().matched") == 0, "match: a track to the wrong number does not stick")
+    for k, f in enumerate(fr):
+        target = next(n for n in nums if n["v"] == f["n"])
+        mid = [(f["at"][0] + target["at"][0]) / 2, (f["at"][1] + target["at"][1]) / 2]
+        page.evaluate(STROKE_JS, [[f["at"], mid, target["at"]], "pen", 151 + k])
+        if k == 1:
+            shot(page, "11-mine-match")
+    check(state(page)["busy"], "match: three right tracks finish it")
+    go_home()
+
+    for n, name in ((5, "bond"), (6, "plus"), (7, "plus-frame"), (8, "subtract"), (9, "subtract-frame")):
+        open_level(n)
+        m = page.evaluate("window.__heroPad.math()")
+        word = {"bond": " is ", "plus": " plus ", "plus-frame": " plus ", "subtract": " subtract ", "subtract-frame": " subtract "}[name]
+        check(m["kind"] == "write" and word in m["title"], f"level {n}: {m['title']}")
+        shot(page, f"12-mine-{name}")
+        for k, stroke in enumerate(page.evaluate(f"window.__heroPad.writeStrokes({m['answer']})")):
+            page.evaluate(STROKE_JS, [stroke, "pen", 160 + n * 3 + k])
+        page.wait_for_function("window.__heroPad.state().busy", timeout=4000)
+        check(True, f"level {n}: the right answer ({m['answer']}) is accepted")
+        go_home()
+    check(page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "map with four worlds: no sideways overflow")
+    shot(page, "13-map-four-worlds")
     page.click(PLAY_WEB)
     page.wait_for_function("window.__heroPad.state().screen === 'play'")
 

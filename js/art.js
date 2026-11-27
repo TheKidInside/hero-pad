@@ -7,13 +7,23 @@ const EMBLEMS = {
   zigzag: '<path d="M-10 -3 L-4 5 L2 -3 L8 5" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   bolt: '<path d="M3 -10 L-7 2 L-1 2 L-4 11 L7 -2 L1 -2 Z" fill="#ffd84a" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>',
   star: `<polygon points="${starPoints(0, 0, 9, 4)}" fill="#fff"/>`,
+  // a tiny number bond: one whole on top, two parts below
+  bond: '<g stroke="#fff" stroke-width="2" fill="#ffc83d"><path d="M0 -4 L-6 5 M0 -4 L6 5" fill="none"/><circle cx="0" cy="-6" r="4"/><circle cx="-7" cy="6" r="3.4"/><circle cx="7" cy="6" r="3.4"/></g>',
 };
 
 export const HEROES = {
   zip: { name: 'Zip', power: 'web swinger', suit: '#7b3fe4', trim: '#13b3a8', ink: '#6a2fd6', emblem: 'zigzag' },
   bolt: { name: 'Bolt', power: 'lightning hero', suit: '#1f6fe0', trim: '#ffb81a', ink: '#1a5fd0', emblem: 'bolt' },
   hop: { name: 'Hop', power: 'super jumper', suit: '#22a845', trim: '#ff7a1a', ink: '#178f38', emblem: 'star' },
+  tally: { name: 'Tally', power: 'counting hero', suit: '#e2475e', trim: '#ffc83d', ink: '#d43a52', emblem: 'bond' },
 };
+
+// A gem to count, centred on x, y. Unlit gems are grey until touched or counted.
+export function gemSVG(x, y, s = 1, lit = true) {
+  return `<g transform="translate(${Number(x).toFixed(1)} ${Number(y).toFixed(1)}) scale(${s})">`
+    + `<polygon points="0,-38 30,-12 18,34 -18,34 -30,-12" fill="${lit ? '#3fd0c9' : '#6f8f8c'}" stroke="${lit ? '#fff' : '#45605e'}" stroke-width="5" stroke-linejoin="round"/>`
+    + `<polygon points="0,-38 12,-12 -12,-12" fill="#fff" opacity="${lit ? 0.55 : 0.2}"/></g>`;
+}
 
 export function starPoints(cx, cy, R, r, n = 5) {
   const pts = [];
@@ -103,8 +113,16 @@ function heroHQ() {
   return s + '</g>';
 }
 
+function gemMine() {
+  return `<g><path d="M0 0 H1000 V120 Q860 170 720 120 T420 130 T0 110 Z" fill="#1d4a4a"/>
+    <path d="M0 1000 V880 Q200 840 420 880 T1000 860 V1000 Z" fill="#1d4a4a"/>
+    <g stroke="#7a5a3a" stroke-width="10"><line x1="80" y1="120" x2="80" y2="880"/><line x1="920" y1="120" x2="920" y2="880"/><line x1="60" y1="140" x2="940" y2="140"/></g>
+    <g opacity=".35">${gemSVG(620, 950, 0.6)}${gemSVG(860, 930, 0.5)}${gemSVG(40, 60, 0.5)}</g></g>`;
+}
+
 export function backdrop(world) {
   if (world === 'web') return webCity();
+  if (world === 'mine') return gemMine();
   if (world === 'jump') return jumpLand();
   return heroHQ();
 }
@@ -114,6 +132,7 @@ export function backdrop(world) {
 export const WORLD_THEME = {
   web: { page: '#2a1d5e', tile: '#3b2a7a', starOff: '#4a3a8a', text: '#ffffff', sub: '#c9b8ff', panel: '#3b2a7a', glow: '#a983ff', accent: '#7b3fe4', deep: '#4c1fa6', pale: '#ece6f7', paleText: '#6f6585', edge: '#170f3a' },
   hq: { page: '#123f8c', tile: '#1f6fe0', starOff: '#2a5aad', text: '#ffffff', sub: '#bcd4ff', panel: '#1a5fd0', glow: '#ffb81a', accent: '#1f6fe0', deep: '#123f8c', pale: '#e4edfb', paleText: '#5c6a85', edge: '#0b2a60' },
+  mine: { page: '#1d4a4a', tile: '#2a6b66', starOff: '#2f6a66', text: '#ffffff', sub: '#bfe6df', panel: '#245c59', glow: '#ffc83d', accent: '#e2475e', deep: '#b0283f', pale: '#fbe6e9', paleText: '#7a5560', edge: '#0f2e2e' },
   jump: { page: '#8fd3ff', tile: '#bfe8ff', starOff: '#ffffff99', text: '#12301c', sub: '#1d5a7a', panel: '#ffffff', glow: '#178f38', accent: '#178f38', deep: '#0f6a28', pale: '#e3f3e6', paleText: '#4a6552', edge: '#5aa9d6' },
 };
 
@@ -132,6 +151,14 @@ export function worldScene(world) {
       <circle cx="70" cy="120" r="44" fill="#ffb81a"/><circle cx="70" cy="120" r="32" fill="#1f6fe0"/><circle cx="70" cy="120" r="20" fill="#ffb81a"/>
       <path d="M73 106 L61 122 L69 122 L65 136 L79 118 L71 118 Z" fill="#fff"/>
       <g transform="translate(275 140) scale(.62)">${h('bolt')}</g>`;
+  }
+  if (world === 'mine') {
+    return `<rect width="340" height="200" fill="#2a6b66"/><path d="M0 0 H340 V40 Q250 70 170 40 T0 40 Z" fill="#1d4a4a"/>
+      <g stroke="#7a5a3a" stroke-width="5"><line x1="30" y1="40" x2="30" y2="200"/><line x1="310" y1="40" x2="310" y2="200"/></g>
+      <line x1="0" y1="186" x2="340" y2="186" stroke="#8a6a4a" stroke-width="4"/>
+      <rect x="190" y="140" width="96" height="40" rx="6" fill="#7a5a3a"/><circle cx="210" cy="184" r="9" fill="#26213d"/><circle cx="266" cy="184" r="9" fill="#26213d"/>
+      ${gemSVG(212, 132, 0.5)}${gemSVG(240, 126, 0.55)}${gemSVG(268, 132, 0.5)}${gemSVG(60, 110, 0.4)}${gemSVG(300, 80, 0.35)}
+      <g transform="translate(130 138) scale(.62)">${h('tally')}</g>`;
   }
   return `<rect width="340" height="200" fill="#8fd3ff"/><ellipse cx="70" cy="40" rx="36" ry="14" fill="#fff"/><ellipse cx="260" cy="30" rx="30" ry="12" fill="#fff"/>
     <path d="M0 170 Q80 130 170 165 T340 160 L340 200 L0 200 Z" fill="#3fbf5a"/>

@@ -1,9 +1,14 @@
-// The level plan: three worlds, six levels each (18 in all). Pure data plus unlock rules.
-// Each world teaches one family of strokes, then the capital letters built from them.
+// The level plan: three handwriting worlds of six levels, plus Gem Mine (maths, ten
+// levels). Pure data plus unlock rules.
+// Each handwriting world teaches one family of strokes, then the capital letters built
+// from them. A level is one mission. Shape: maze, drill(s), letter(s), maze. The last level
+// of each world is a boss. `stroke` entries are ids from letters.js; `letters` are single
+// characters.
 //
-// A level is one mission. Shape: maze, drill(s), letter(s), maze. Level 6 of each world is
-// a boss: a longer mission that reviews the world's letters. `stroke` entries are ids from
-// letters.js; `letters` are single characters.
+// Gem Mine levels list their `steps` instead (see curriculum.js): touch-counting, numeral
+// tracing, matching, and write-the-answer questions. Every number is traced before a
+// question asks for it. `mirrorOk` lets a backwards number count as right (counting stage
+// only). Gem Mine is `open` from the start, so maths never waits on handwriting.
 //
 // `tol` is the corridor half-width in stage units (wide 80, medium 60, tight 45).
 
@@ -85,8 +90,52 @@ export const WORLDS = {
   },
 };
 
-export const WORLD_ORDER = ['web', 'hq', 'jump'];
-export const LEVELS_PER_WORLD = 6;
+const howMany = range => ({ write: 'howmany', range });
+const bondQ = range => ({ write: 'bond', range });
+const plusQ = (range, pic = 'gems') => ({ write: 'plus', range, pic });
+const minusQ = (range, pic = 'gems') => ({ write: 'minus', range, pic });
+
+WORLDS.mine = {
+  name: 'Gem Mine', hero: 'tally', open: true, blurb: "Tally's world. Counting, plus and subtract.",
+  skills: 'Counting to 10, plus and subtract.',
+  letters: [],
+  levels: [
+    { name: 'Gem Count', maze: [4, 4], tol: 'wide', mirrorOk: true,
+      steps: [{ count: [2, 3] }, { trace: 1 }, { trace: 2 }, { trace: 3 }, howMany([1, 3])],
+      puzzle: 'Touch each gem to count it. Then write how many.', skill: 'Counting to 3. Writing 1, 2 and 3.' },
+    { name: 'Full Cart', maze: [4, 4], tol: 'wide', mirrorOk: true,
+      steps: [{ count: [4, 5] }, { trace: 4 }, { trace: 5 }, howMany([2, 5]), howMany([2, 5])],
+      puzzle: 'Fill the cart. Count the gems and write how many.', skill: 'Counting to 5. Writing 4 and 5.' },
+    { name: 'Ten Frame', maze: [5, 5], tol: 'wide', mirrorOk: true,
+      steps: [{ match: [5, 8] }, { trace: 6 }, { trace: 7 }, { trace: 8 }, howMany([5, 8])],
+      puzzle: 'Build a track from the dots to the number.', skill: 'Seeing 5 and some more on a ten-frame.' },
+    { name: 'Deep Tunnel', maze: [5, 5], tol: 'wide', mirrorOk: true,
+      steps: [{ trace: 9 }, { trace: 0 }, { trace: 10 }, howMany([6, 10]), howMany([6, 10])],
+      puzzle: 'Count the dots all the way to 10.', skill: 'Counting to 10. Writing 9, 0 and 10.' },
+    { name: 'Break Apart', maze: [5, 5], tol: 'wide',
+      steps: [bondQ([3, 5]), bondQ([3, 5]), bondQ([3, 5])],
+      puzzle: 'Split the gems into two parts. Write the part that is missing.', skill: 'Number bonds: a whole is two parts.' },
+    { name: 'Plus Power', maze: [5, 5], tol: 'wide',
+      steps: [plusQ([2, 5]), plusQ([2, 5]), plusQ([2, 5])],
+      puzzle: 'Put the two groups of gems together. How many?', skill: 'Plus puts two parts together.' },
+    { name: 'Gem Haul', maze: [5, 5], tol: 'wide',
+      steps: [plusQ([6, 10], 'frame'), plusQ([6, 10], 'frame'), plusQ([6, 10], 'frame')],
+      puzzle: 'Red dots plus blue dots. How many in all?', skill: 'Plus up to 10.' },
+    { name: 'Rolling Gems', maze: [5, 5], tol: 'wide',
+      steps: [minusQ([3, 5]), minusQ([3, 5]), minusQ([3, 5])],
+      puzzle: 'Some gems roll off the cart. How many are left?', skill: 'Subtract finds the part left.' },
+    { name: 'Lost and Found', maze: [6, 6], tol: 'wide',
+      steps: [minusQ([6, 10], 'frame'), minusQ([6, 10], 'frame'), minusQ([6, 10], 'frame')],
+      puzzle: 'Some dots are crossed out. How many are left?', skill: 'Subtract from 10.' },
+    { name: 'Boss: Crystal Cave', boss: true, maze: [6, 6], tol: 'wide',
+      steps: [howMany([6, 10]), bondQ([4, 6]), plusQ([3, 5]), plusQ([6, 10], 'frame'), minusQ([3, 5]), minusQ([6, 10], 'frame')],
+      puzzle: 'Each right answer cracks a crystal open.', skill: 'Review: counting, plus and subtract.' },
+  ],
+};
+
+export const WORLD_ORDER = ['web', 'hq', 'jump', 'mine'];
+export const LEVELS_PER_WORLD = 6;     // the handwriting worlds; Gem Mine has more
+export const levelCount = world => WORLDS[world]?.levels.length || 0;
 export const STARS_TO_UNLOCK = 3;      // stars on a level that open the next one
 export const OPEN_NEXT_WORLD_AT = 4;   // reaching this level in a world opens the next world
 
@@ -107,8 +156,10 @@ export function levelOpen(data, world, n) {
   return starsOf(data, world, n - 1) >= STARS_TO_UNLOCK;
 }
 
-// A world opens when the previous world's level OPEN_NEXT_WORLD_AT is playable.
+// A world opens when the previous world's level OPEN_NEXT_WORLD_AT is playable,
+// unless it is marked `open` (Gem Mine).
 export function worldOpen(data, world) {
+  if (WORLDS[world]?.open) return true;
   const i = WORLD_ORDER.indexOf(world);
   if (i <= 0) return i === 0;
   return levelOpen(data, WORLD_ORDER[i - 1], OPEN_NEXT_WORLD_AT);
@@ -117,10 +168,10 @@ export function worldOpen(data, world) {
 // The level a world's Play button should start: the first open level with fewer than
 // 3 stars, or the boss once everything before it is cleared.
 export function currentLevel(data, world) {
-  for (let n = 1; n <= LEVELS_PER_WORLD; n++) {
+  for (let n = 1; n <= levelCount(world); n++) {
     if (levelOpen(data, world, n) && starsOf(data, world, n) < STARS_TO_UNLOCK) return n;
   }
-  return LEVELS_PER_WORLD;
+  return levelCount(world);
 }
 
 export function totalStars(data) {
@@ -129,8 +180,9 @@ export function totalStars(data) {
 
 // What the next level is, for the "Next level" button on the finish screen.
 export function nextLevel(data, world, n) {
-  if (n < LEVELS_PER_WORLD && levelOpen(data, world, n + 1)) return { world, n: n + 1 };
+  const last = levelCount(world);
+  if (n < last && levelOpen(data, world, n + 1)) return { world, n: n + 1 };
   const i = WORLD_ORDER.indexOf(world);
-  if (n === LEVELS_PER_WORLD && i < WORLD_ORDER.length - 1 && worldOpen(data, WORLD_ORDER[i + 1])) return { world: WORLD_ORDER[i + 1], n: 1 };
+  if (n === last && i < WORLD_ORDER.length - 1 && worldOpen(data, WORLD_ORDER[i + 1])) return { world: WORLD_ORDER[i + 1], n: 1 };
   return null;
 }

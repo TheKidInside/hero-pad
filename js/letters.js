@@ -4,6 +4,7 @@
 // `world` here is only a default; a level overrides it so the backdrop matches the world.
 
 import { arc } from './trace.js';
+import { NUMERALS } from './digits.js';
 
 const join = (...parts) => parts.flat(1);
 const line = (x1, y1, x2, y2) => [[x1, y1], [x2, y2]];
@@ -87,5 +88,15 @@ export const ITEMS = {
   'letter-Z': letter('Z', 'zebra', [line(250, 150, 750, 150), line(750, 150, 250, 850), line(250, 850, 750, 850)]),
 };
 
+// ---------- Numerals: Gem Mine (0 to 10) ----------
+// Traced before any question asks Judah to write them. Up to 5, a row of gems shows the amount.
+for (let n = 0; n <= 10; n++) {
+  ITEMS[numId(n)] = {
+    kind: 'trace', world: 'mine', numeral: n, title: `Trace the ${n}.`,
+    say: `Trace the number ${n}. Start at the green dot.`, strokes: NUMERALS[n],
+  };
+}
+
 // Letters keep their ids as `letter-<X>` so levels can name them by character.
 export const letterId = ch => `letter-${ch}`;
+export function numId(n) { return `num-${n}`; }

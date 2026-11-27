@@ -281,3 +281,40 @@ h1 { font-size: clamp(44px, 8vw, 84px); margin: 0; letter-spacing: 1px; color: v
   .round { width: 52px; height: 52px; }
   #body { padding: 0 8px 12px; }
 }
+
+/* ---------- Gem Mine (maths) ---------- */
+
+/* Four worlds: one row on a landscape iPad, two by two when narrower. */
+@media (min-width: 1101px) { #worlds { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; } }
+@media (max-width: 1100px) and (min-width: 701px) { #worlds { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: min-content; align-content: start; } }
+.world h2 { font-size: 28px; }
+.world p { font-size: 16px; }
+.world .play { font-size: 22px; }
+.world .play.locked { font-size: 15px; white-space: normal; text-align: center; line-height: 1.15; padding: 6px 12px; }
+.levels { gap: 6px; }
+.levels.ten { grid-template-columns: repeat(5, 1fr); }
+
+.eq { fill: #fff; font-family: var(--font); font-weight: 900; text-anchor: middle; }
+.count-label circle { fill: var(--gold); stroke: #fff; stroke-width: 5; }
+.count-num { fill: var(--ink); font-family: var(--font); font-weight: 900; text-anchor: middle; }
+.count-label.fresh { animation: pop .4s; transform-box: fill-box; transform-origin: center; }
+.tf { fill: #fff; }
+.tf-cell { fill: none; stroke: #c9d6d4; stroke-width: 3; }
+.tf-x { stroke: #7a8a88; stroke-width: 6; stroke-linecap: round; }
+.tf-done { fill: none; stroke: var(--gold); stroke-width: 10; }
+.bond-line { stroke: #fff; stroke-width: 12; }
+.bond-part { fill: #fff; }
+.panel { fill: #245c59; }
+.rail { stroke: #8a6a4a; stroke-width: 12; }
+.cart { fill: #7a5a3a; }
+.wheel { fill: #26213d; }
+.roll { fill: none; stroke: #bfe6df; stroke-width: 8; stroke-dasharray: 4 18; stroke-linecap: round; }
+.answer { fill: #fff; stroke: #e2475e; stroke-width: 12; }
+.answer.empty { stroke-dasharray: 34 18; }
+.answer.right { stroke: var(--gold); }
+.tick circle { fill: #22b14c; }
+.tick path { fill: none; stroke: #fff; stroke-width: 12; stroke-linecap: round; stroke-linejoin: round; }
+.track-done { fill: none; stroke: var(--gold); stroke-width: 18; stroke-linecap: round; stroke-linejoin: round; }
+.num-bubble { fill: #fff; }
+.num-bubble.done { fill: var(--gold); }
+.num-text { fill: var(--ink); font-family: var(--font); font-weight: 900; text-anchor: middle; }

@@ -110,7 +110,7 @@ tr.stage td { background: var(--mine); color: #fff; font-weight: 900; font-size:
         <tr><td>4</td><td>Deep Tunnel</td><td>Trace 9, 0 and 10 · count on a ten-frame</td><td class="w">How many? (to 10)</td><td>Counting to 10, all numerals</td></tr>
         <tr class="stage"><td colspan="5">Stage 2 · Plus</td></tr>
         <tr><td>5</td><td>Break Apart</td><td>Gems split into two parts (up to 5)</td><td class="w">5 is 2 and ?</td><td>Number bonds</td></tr>
-        <tr><td>6</td><td>Add It Up</td><td>Two groups of gems, then the sum</td><td class="w">2 plus 1 is ? (up to 5)</td><td>Plus puts two parts together</td></tr>
+        <tr><td>6</td><td>Plus Power</td><td>Two groups of gems, then the sum</td><td class="w">2 plus 1 is ? (up to 5)</td><td>Plus puts two parts together</td></tr>
         <tr><td>7</td><td>Gem Haul</td><td>Ten-frame pictures, then the sum</td><td class="w">4 plus 3 is ? (up to 10)</td><td>Plus up to 10</td></tr>
         <tr class="stage"><td colspan="5">Stage 3 · Subtract</td></tr>
         <tr><td>8</td><td>Rolling Gems</td><td>Some gems roll off the cart</td><td class="w">5 subtract 2 is ? (from 5)</td><td>Subtract finds the part left</td></tr>
@@ -272,7 +272,7 @@ const frames = [
       s += `<circle cx="710" cy="680" r="130" fill="#fff" stroke="#e2475e" stroke-width="12" stroke-dasharray="34 18"/>`;
       return s + pen(710, 680) + at(500, 920, .9, hero('tally'));
     } },
-  { kind: 'Write the answer', write: true, name: 'Add It Up', where: 'LEVEL 6 · 3 OF 6', title: '2 plus 3 is ?',
+  { kind: 'Write the answer', write: true, name: 'Plus Power', where: 'LEVEL 6 · 3 OF 6', title: '2 plus 3 is ?',
     text: 'Gems first, then the sum under them. He writes the answer in the box. When it is right Tally says "2 plus 3 is 5!"',
     svg: () => {
       let s = mineBg();
